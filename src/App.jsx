@@ -29,6 +29,20 @@ const emptyForm = {
   unit: "unidad",
 };
 
+const EVENT_DATE = new Date("2026-12-05T09:00:00-03:00").getTime();
+
+function getCountdown() {
+  const remaining = Math.max(0, EVENT_DATE - Date.now());
+  const totalSeconds = Math.floor(remaining / 1000);
+  return {
+    days: Math.floor(totalSeconds / 86400),
+    hours: Math.floor((totalSeconds % 86400) / 3600),
+    minutes: Math.floor((totalSeconds % 3600) / 60),
+    seconds: totalSeconds % 60,
+    finished: remaining === 0,
+  };
+}
+
 function App() {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
@@ -37,6 +51,12 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [countdown, setCountdown] = useState(() => getCountdown());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCountdown(getCountdown()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const productsQuery = query(
@@ -172,6 +192,27 @@ function App() {
             <span>📅 5 — 8 DICIEMBRE</span>
             <span>📍 PENTÁGONO · SAN ANDRÉS DE GILES</span>
           </div>
+
+          <section className="countdown" aria-label="Cuenta regresiva para el comienzo del encuentro">
+            <div className="countdown-heading">
+              <span className="countdown-pulse" />
+              {countdown.finished ? "¡EL ENCUENTRO COMENZÓ!" : "CUENTA REGRESIVA · COMIENZA LA AVENTURA"}
+            </div>
+            <div className="countdown-units">
+              {[
+                ["days", "DÍAS"],
+                ["hours", "HORAS"],
+                ["minutes", "MINUTOS"],
+                ["seconds", "SEGUNDOS"],
+              ].map(([unit, label]) => (
+                <div className="countdown-unit" key={unit}>
+                  <strong>{String(countdown[unit]).padStart(2, "0")}</strong>
+                  <small>{label}</small>
+                </div>
+              ))}
+            </div>
+            <div className="countdown-target">05 DIC 2026 · 09:00 HS</div>
+          </section>
         </div>
 
         <div className="hero-decoration">🤖</div>
