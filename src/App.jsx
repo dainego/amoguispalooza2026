@@ -1,5 +1,15 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  collection,
+  addDoc,
+  onSnapshot,
+  query,
+  orderBy,
+  serverTimestamp,
+} from "firebase/firestore";
+import * as XLSX from "xlsx";
+import { db } from "./services/firebase";
 import "./App.css";
 
 const families = [
@@ -8,36 +18,6 @@ const families = [
   "Oliver",
   "Gomez Barrios",
   "Musso",
-];
-
-const initialProducts = [
-  {
-    id: 1,
-    family: "Otero",
-    product: "Vacío",
-    category: "Comida",
-    mode: "Repartir",
-    quantity: 3,
-    unit: "kg",
-  },
-  {
-    id: 2,
-    family: "Dudesek",
-    product: "Fernet",
-    category: "Bebidas",
-    mode: "Repartir",
-    quantity: 2,
-    unit: "botellas",
-  },
-  {
-    id: 3,
-    family: "Oliver",
-    product: "Carbón",
-    category: "Insumos",
-    mode: "Trae familia",
-    quantity: 1,
-    unit: "bolsa",
-  },
 ];
 
 const emptyForm = {
@@ -50,19 +30,49 @@ const emptyForm = {
 };
 
 function App() {
-  const [products, setProducts] = useState(initialProducts);
+  const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  const filteredProducts = products.filter((item) => {
-    const searchText = search.toLowerCase();
-
-    return (
-      item.product.toLowerCase().includes(searchText) ||
-      item.family.toLowerCase().includes(searchText)
+  useEffect(() => {
+    const productsQuery = query(
+      collection(db, "productos"),
+      orderBy("createdAt", "desc")
     );
-  });
+
+    const unsubscribe = onSnapshot(
+      productsQuery,
+      (snapshot) => {
+        const productsData = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+
+        setProducts(productsData);
+        setLoading(false);
+        setError("");
+      },
+      (err) => {
+        console.error("Error al leer productos:", err);
+        setError("No fue posible cargar los productos desde Firestore.");
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  const searchText = search.toLowerCase();
+
+  const filteredProducts = products.filter(
+    (item) =>
+      item.product?.toLowerCase().includes(searchText) ||
+      item.family?.toLowerCase().includes(searchText)
+  );
 
   const totalProducts = products.length;
 
@@ -75,18 +85,75 @@ function App() {
     }));
   }
 
-  function handleAddProduct(event) {
+  async function handleAddProduct(event) {
     event.preventDefault();
 
+    if (saving) return;
+
+    setSaving(true);
+    setError("");
+
     const newProduct = {
-      ...form,
-      id: Date.now(),
+      family: form.family,
+      product: form.product.trim(),
+      category: form.category,
+      mode: form.mode,
       quantity: Number(form.quantity),
+      unit: form.unit,
+      createdAt: serverTimestamp(),
     };
 
-    setProducts((current) => [...current, newProduct]);
-    setForm(emptyForm);
-    setShowForm(false);
+    try {
+      await addDoc(collection(db, "productos"), newProduct);
+
+      setForm(emptyForm);
+      setShowForm(false);
+    } catch (err) {
+      console.error("Error al guardar producto:", err);
+      setError("No se pudo guardar el producto. Intentá nuevamente.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleExportExcel() {
+    const data = filteredProducts.map((item) => ({
+      Familia: item.family,
+      Producto: item.product,
+      Categoría: item.category,
+      Modalidad: item.mode,
+      Cantidad: item.quantity,
+      Unidad: item.unit,
+    }));
+
+    if (data.length === 0) {
+      setError("No hay productos para exportar.");
+      return;
+    }
+
+    const worksheet = XLSX.utils.json_to_sheet(data);
+
+    worksheet["!cols"] = [
+      { wch: 20 },
+      { wch: 30 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 12 },
+      { wch: 15 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      "Lista de Aportes"
+    );
+
+    XLSX.writeFile(
+      workbook,
+      "AmiguisPallooza_Lista_de_Aportes.xlsx"
+    );
   }
 
   return (
@@ -122,9 +189,16 @@ function App() {
           </div>
 
           <div className="online-status">
-            <span></span> PLANIFICACIÓN ABIERTA
+            <span></span>
+            {loading ? "CONECTANDO..." : "PLANIFICACIÓN ABIERTA"}
           </div>
         </section>
+
+        {error && (
+          <div className="error-message">
+            {error}
+          </div>
+        )}
 
         <section className="stats">
           <div className="stat-card">
@@ -179,12 +253,23 @@ function App() {
               <h2>Lista de aportes</h2>
             </div>
 
-            <button
-              className="add-button"
-              onClick={() => setShowForm(true)}
-            >
-              + AGREGAR PRODUCTO
-            </button>
+            <div className="planner-actions">
+              <button
+                className="export-button"
+                onClick={handleExportExcel}
+                disabled={loading || filteredProducts.length === 0}
+              >
+                <span>📊</span> EXPORTAR A EXCEL
+              </button>
+
+              <button
+                className="add-button"
+                onClick={() => setShowForm(true)}
+                disabled={loading}
+              >
+                + AGREGAR PRODUCTO
+              </button>
+            </div>
           </div>
 
           {showForm && (
@@ -216,6 +301,7 @@ function App() {
                     placeholder="Ej. Asado, cerveza, servilletas..."
                     value={form.product}
                     onChange={handleFormChange}
+                    maxLength="100"
                     required
                   />
                 </div>
@@ -253,8 +339,9 @@ function App() {
                   <input
                     type="number"
                     name="quantity"
-                    min="0.01"
-                    step="0.01"
+                    min="0.5"
+                    max="10000"
+                    step="0.5"
                     value={form.quantity}
                     onChange={handleFormChange}
                     required
@@ -287,12 +374,17 @@ function App() {
                       setShowForm(false);
                       setForm(emptyForm);
                     }}
+                    disabled={saving}
                   >
                     CANCELAR
                   </button>
 
-                  <button type="submit" className="add-button">
-                    GUARDAR PRODUCTO
+                  <button
+                    type="submit"
+                    className="add-button"
+                    disabled={saving}
+                  >
+                    {saving ? "GUARDANDO..." : "GUARDAR PRODUCTO"}
                   </button>
                 </div>
               </form>
@@ -321,28 +413,36 @@ function App() {
               </thead>
 
               <tbody>
-                {filteredProducts.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.family}</td>
-                    <td className="product-name">{item.product}</td>
-                    <td>
-                      <span
-                        className={`category ${item.category.toLowerCase()}`}
-                      >
-                        {item.category}
-                      </span>
-                    </td>
-                    <td>{item.mode}</td>
-                    <td>
-                      {item.quantity} {item.unit}
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredProducts.length === 0 && (
+                {loading ? (
                   <tr>
                     <td colSpan="5" className="empty">
-                      No hay productos para mostrar.
+                      Cargando productos...
+                    </td>
+                  </tr>
+                ) : filteredProducts.length > 0 ? (
+                  filteredProducts.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.family}</td>
+                      <td className="product-name">{item.product}</td>
+                      <td>
+                        <span
+                          className={`category ${item.category.toLowerCase()}`}
+                        >
+                          {item.category}
+                        </span>
+                      </td>
+                      <td>{item.mode}</td>
+                      <td>
+                        {item.quantity} {item.unit}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan="5" className="empty">
+                      {search
+                        ? "No hay productos que coincidan con la búsqueda."
+                        : "Todavía no hay productos cargados. ¡Agregá el primero!"}
                     </td>
                   </tr>
                 )}

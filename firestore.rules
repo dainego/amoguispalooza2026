@@ -1,0 +1,66 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function validProduct(data) {
+      return data.keys().hasAll([
+        'family',
+        'product',
+        'category',
+        'mode',
+        'quantity',
+        'unit'
+      ])
+      && data.keys().hasOnly([
+        'family',
+        'product',
+        'category',
+        'mode',
+        'quantity',
+        'unit',
+        'createdAt'
+      ])
+      && data.family in [
+        'Dudesek',
+        'Otero',
+        'Oliver',
+        'Gomez Barrios',
+        'Musso'
+      ]
+      && data.product is string
+      && data.product.size() > 0
+      && data.product.size() <= 100
+      && data.category in [
+        'Comida',
+        'Bebidas',
+        'Limpieza',
+        'Insumos'
+      ]
+      && data.mode in [
+        'Repartir',
+        'Trae familia'
+      ]
+      && data.quantity is number
+      && data.quantity > 0
+      && data.quantity <= 10000
+      && data.unit in [
+        'unidad',
+        'kg',
+        'litros',
+        'botellas',
+        'paquetes',
+        'bolsas',
+        'cajas'
+      ];
+    }
+
+    match /productos/{productoId} {
+      allow read: if true;
+      allow create: if validProduct(request.resource.data);
+      allow update: if validProduct(request.resource.data);
+      allow delete: if false;
+    }
+  }
+}
